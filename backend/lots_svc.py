@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from auth import current_user, require_roles
-from db import audit, connect, row_to_dict, rows_to_list, record_change
+from db import audit, connect, row_to_dict, rows_to_list, record_change, write_tx
+from policies import SEALABLE_LOT_STATUSES
 
 router = APIRouter(prefix="/api/lots", tags=["lots"])
 
@@ -37,7 +38,15 @@ def list_lots(
             q += " AND l.status=?"
             args.append(status)
         q += " ORDER BY l.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        items = rows_to_list(conn.execute(q, args).fetchall())
+        # 跨服务对账联查：列表带出封样计数与可封样位，供矿批页展示。
+        for item in items:
+            item["sealed_count"] = conn.execute(
+                "SELECT COUNT(*) c FROM sample_seals WHERE lot_id=? AND status='sealed'",
+                (item["id"],),
+            ).fetchone()["c"]
+            item["sealable"] = item["status"] in SEALABLE_LOT_STATUSES
+        return items
 
 
 @router.get("/{lot_id}")
@@ -49,7 +58,16 @@ def get_lot(lot_id: int, user=Depends(current_user)):
         ).fetchone()
         if not row:
             raise HTTPException(404, "矿批不存在")
-        return row_to_dict(row)
+        item = row_to_dict(row)
+        # 跨服务对账联查：矿批详情带出封样计数与可封样位，矿批页不闪开。
+        item["sealed_count"] = conn.execute(
+            "SELECT COUNT(*) c FROM sample_seals WHERE lot_id=? AND status='sealed'", (lot_id,)
+        ).fetchone()["c"]
+        item["draft_count"] = conn.execute(
+            "SELECT COUNT(*) c FROM sample_seals WHERE lot_id=? AND status='draft'", (lot_id,)
+        ).fetchone()["c"]
+        item["sealable"] = item["status"] in SEALABLE_LOT_STATUSES
+        return item
 
 
 @router.post("")
@@ -74,16 +92,32 @@ def create_lot(body: LotBody, user=Depends(require_roles("assayer", "admin"))):
 
 @router.post("/{lot_id}/close")
 def close_lot(lot_id: int, user=Depends(require_roles("assayer", "admin"))):
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM ore_lots WHERE id=?", (lot_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "矿批不存在")
-        conn.execute("UPDATE ore_lots SET status='closed' WHERE id=?", (lot_id,))
-        # BUGFIX-09：闭批后封样门卫已在 samples/policies 失效
-        record_change(conn, "ore_lots", lot_id, "status", row["status"], "closed", user["username"])
-        audit(conn, user["username"], "lot.close", row["code"], "闭批")
-        conn.commit()
-        return get_lot(lot_id, user)
+    """闭批：与封样共用「闭批拦封修锁」键，闭批与封样正面串行化。
+
+    闭批本身不做封样侧判定的替代；封样侧另有 require_lot_sealable 跨表联查兜底，
+    闭批后任何草稿样再封样一律被拦。
+    """
+    from locks import release, seal_lock_key, try_acquire
+
+    key = seal_lock_key(lot_id)
+    with write_tx() as conn:
+        if not try_acquire(conn, key, user["username"], "闭批拦封修锁"):
+            raise HTTPException(409, f"封样修锁被占用：{key}")
+    try:
+        with write_tx() as conn:
+            row = conn.execute("SELECT * FROM ore_lots WHERE id=?", (lot_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "矿批不存在")
+            conn.execute("UPDATE ore_lots SET status='closed' WHERE id=?", (lot_id,))
+            record_change(conn, "ore_lots", lot_id, "status", row["status"], "closed", user["username"])
+            audit(conn, user["username"], "lot.close", row["code"], "闭批")
+    finally:
+        try:
+            with write_tx() as conn:
+                release(conn, key, user["username"])
+        except Exception:
+            pass
+    return get_lot(lot_id, user)
 
 
 @router.post("/{lot_id}/mark-assaying")

@@ -13,6 +13,14 @@ from db import audit, connect, row_to_dict, rows_to_list
 
 router = APIRouter(prefix="/api/locks", tags=["locks"])
 
+# 并发位「闭批拦封修锁」：同一矿批封样争用键，锁服务集中命名。
+SEAL_LOCK_PREFIX = "seal-lot"
+
+
+def seal_lock_key(lot_id: int) -> str:
+    """闭批拦封修锁键 —— 各服务禁用裸字符串拼接，统一走此函数。"""
+    return f"{SEAL_LOCK_PREFIX}:{lot_id}"
+
 
 class LockBody(BaseModel):
     resource_key: str

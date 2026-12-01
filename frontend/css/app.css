@@ -210,6 +210,13 @@ body {
 .msg { margin: 0.5rem 0; font-size: 0.86rem; }
 .msg.err { color: #e8a099; }
 .msg.ok { color: #9ed4b0; }
+.msg.fake-green {
+  border: 1px solid var(--bad);
+  background: rgba(196, 95, 82, 0.12);
+  padding: 0.55rem 0.7rem;
+  font-weight: 600;
+  color: #f0b3a8;
+}
 .tabs { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
 .tabs button {
   background: #1a120e;

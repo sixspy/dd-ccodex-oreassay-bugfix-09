@@ -13,6 +13,7 @@ window.OADashboard = {
   <div class="view-dashboard">
     <h2 class="section-title">化验交割总览</h2>
     <div class="msg err" v-if="err">{{ err }}</div>
+    <div class="msg err fake-green" v-if="d && d.fake_green">⚠ 假绿警示：{{ d.fake_green_hint }}</div>
     <div class="grid-cards" v-if="d">
       <div class="stat" v-for="(v,k) in statMap" :key="k"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
     </div>
@@ -33,11 +34,13 @@ window.OADashboard = {
     statMap() {
       if (!this.d) return {};
       const d = this.d;
-      return {
+      const ret = {
         "矿山": d.mines,
         "矿批": d.ore_lots,
         "已封样": d.samples_sealed,
         "待封样": d.samples_draft,
+        "封样总账": d.sealed_total,
+        "闭批封样漂移": d.seal_drift,
         "正式证": d.official_grade_certs,
         "扣湿锁定": d.moisture_locked,
         "交割回写": d.settle_posted,
@@ -46,6 +49,7 @@ window.OADashboard = {
         "开放退样": d.open_rejects,
         "化验台": d.lab_benches,
       };
+      return ret;
     },
   },
 };

@@ -7,14 +7,31 @@ from fastapi import HTTPException
 
 from locks import try_acquire
 
+# 可继续取样封样的矿批状态；closed/released 一律拦封。
+SEALABLE_LOT_STATUSES = ("open", "assaying", "settling")
+
 
 def require_lot_open(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row:
-    # BUGFIX-09 埋雷：闭批门卫失效
+    """闭批门卫：矿批须处于可封样态，否则整笔拒写。"""
     row = conn.execute("SELECT * FROM ore_lots WHERE id=?", (lot_id,)).fetchone()
     if not row:
         raise HTTPException(404, "矿批不存在")
-    # if row["status"] not in ("open", "assaying", "settling"):
-    #     raise HTTPException(409, f"矿批状态为 {row['status']}，不可继续取样封样")
+    if row["status"] not in SEALABLE_LOT_STATUSES:
+        raise HTTPException(409, f"矿批状态为 {row['status']}，不可继续取样封样")
+    return row
+
+
+def require_lot_sealable(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row:
+    """封样写路径跨表联查门卫 —— closed lot still seal 兜底。
+
+    与 require_lot_open 同口径，单独成名供 samples_svc 对账联查；
+    缺陷「闭批仍封样埋雷」在 samples_svc 单点恢复之外，以此跨服务再兜一层。
+    """
+    row = conn.execute("SELECT * FROM ore_lots WHERE id=?", (lot_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "矿批不存在")
+    if row["status"] not in SEALABLE_LOT_STATUSES:
+        raise HTTPException(409, f"矿批状态为 {row['status']}，闭批不得封样")
     return row
 
 

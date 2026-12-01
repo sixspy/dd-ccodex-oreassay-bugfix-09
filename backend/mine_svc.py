@@ -26,7 +26,18 @@ class MineBody(BaseModel):
 @router.get("")
 def list_mines(user=Depends(current_user)):
     with connect() as conn:
-        return rows_to_list(conn.execute("SELECT * FROM mines ORDER BY id").fetchall())
+        items = rows_to_list(conn.execute("SELECT * FROM mines ORDER BY id").fetchall())
+        # 跨服务对账联查：矿山维度带出闭批封样漂移，供矿山页展示账实。
+        for item in items:
+            item["lots_total"] = conn.execute(
+                "SELECT COUNT(*) c FROM ore_lots WHERE mine_id=?", (item["id"],)
+            ).fetchone()["c"]
+            item["closed_lot_seals"] = conn.execute(
+                "SELECT COUNT(*) c FROM sample_seals s JOIN ore_lots l ON l.id=s.lot_id "
+                "WHERE l.mine_id=? AND l.status='closed' AND s.status='sealed'",
+                (item["id"],),
+            ).fetchone()["c"]
+        return items
 
 
 @router.get("/{mine_id}")

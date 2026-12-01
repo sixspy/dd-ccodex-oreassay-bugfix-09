@@ -21,7 +21,13 @@ window.OALots = {
       const s = row.status;
       if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
-      if (s === "rejected" || s === "voided") return "row-bad";
+      if (s === "rejected" || s === "voided" || s === "closed") return "row-bad";
+      return "";
+    },
+    lotBadge(row) {
+      if (row.sealable) return "可封样";
+      if (row.status === "closed") return "闭批拦封";
+      if (row.status === "released") return "已发运拦封";
       return "";
     }
   },
@@ -35,10 +41,11 @@ window.OALots = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>mine_name</th><th>ore_kind</th><th>gross_tonnes</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>mine_name</th><th>ore_kind</th><th>gross_tonnes</th><th>status</th><th>sealed_count</th><th>封样位</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.mine_name }}</td><td>{{ row.ore_kind }}</td><td>{{ row.gross_tonnes }}</td><td>{{ row.status }}</td>
+            <td>{{ row.code }}</td><td>{{ row.mine_name }}</td><td>{{ row.ore_kind }}</td><td>{{ row.gross_tonnes }}</td><td>{{ row.status }}</td><td>{{ row.sealed_count }}</td>
+            <td><span class="badge" :class="{'stub': !row.sealable}" v-if="lotBadge(row)">{{ lotBadge(row) }}</span></td>
           </tr>
         </tbody>
       </table>
@@ -48,6 +55,7 @@ window.OALots = {
     <section class="panel help">
       <h3>业务提示</h3>
       <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
+      <p>闭批（closed）矿批封样位为「闭批拦封」，账实不得漂移。</p>
       <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
     </section>
   </div>`
